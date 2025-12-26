@@ -53,14 +53,71 @@ sudo xcodebuild -license accept
 
 ### 4. 安装 CocoaPods（iOS 依赖管理工具）
 
-```bash
-# 使用 Ruby 的 gem 安装
-sudo gem install cocoapods
+#### 方法 1：使用系统 Ruby（简单，但可能遇到权限问题）
 
-# 如果遇到权限问题，可以使用 Homebrew 安装 Ruby
+```bash
+# 使用系统自带的 Ruby 安装 CocoaPods
+sudo gem install cocoapods
+```
+
+#### 方法 2：使用 Homebrew 安装 Ruby（推荐，避免权限问题）
+
+**步骤 1：安装 Ruby**
+
+```bash
 brew install ruby
-# 然后重新安装 CocoaPods
+```
+
+**步骤 2：配置 PATH 和环境变量**
+
+安装完成后，Homebrew 会提示你配置环境变量。按照提示执行以下命令：
+
+```bash
+# 将 Homebrew 的 Ruby 添加到 PATH（优先使用）
+echo 'export PATH="/opt/homebrew/opt/ruby/bin:$PATH"' >> ~/.zshrc
+
+# 配置编译器和 pkg-config 环境变量（可选，但推荐）
+echo 'export LDFLAGS="-L/opt/homebrew/opt/ruby/lib"' >> ~/.zshrc
+echo 'export CPPFLAGS="-I/opt/homebrew/opt/ruby/include"' >> ~/.zshrc
+echo 'export PKG_CONFIG_PATH="/opt/homebrew/opt/ruby/lib/pkgconfig"' >> ~/.zshrc
+
+# 重新加载配置
+source ~/.zshrc
+```
+
+**步骤 3：验证 Ruby 安装**
+
+```bash
+# 检查 Ruby 版本和路径
+which ruby
+ruby --version
+
+# 应该显示 Homebrew 安装的 Ruby 路径：
+# /opt/homebrew/opt/ruby/bin/ruby
+```
+
+**步骤 4：安装 CocoaPods**
+
+```bash
+# 现在可以使用 gem 安装 CocoaPods（不需要 sudo）
 gem install cocoapods
+
+# 或者使用 Homebrew 直接安装 CocoaPods（更简单）
+brew install cocoapods
+```
+
+**步骤 5：验证 CocoaPods 安装**
+
+```bash
+pod --version
+# 应该显示版本号，例如：1.15.2
+```
+
+#### 方法 3：直接使用 Homebrew 安装 CocoaPods（最简单）
+
+```bash
+# 直接使用 Homebrew 安装 CocoaPods（会自动处理依赖）
+brew install cocoapods
 ```
 
 ### 5. 验证 Xcode 安装
@@ -134,25 +191,98 @@ flutter doctor
 
 ### 2. 查看检查结果
 
-你应该看到类似以下的输出：
+运行 `flutter doctor` 后，你会看到类似以下的输出：
+
+**示例输出（可能包含一些问题）：**
 
 ```
 Doctor summary (to see all details, run flutter doctor -v):
-[✓] Flutter (Channel stable, 3.x.x, on macOS 14.x)
-[✓] Android toolchain - develop for Android devices
-[✓] Xcode - develop for iOS and macOS
+[✓] Flutter (Channel stable, 3.38.3, on macOS 26.1 25B78 darwin-arm64, locale zh-Hans-CN)
+[✗] Android toolchain - develop for Android devices
+    ✗ Unable to locate Android SDK.
+      Install Android Studio from: https://developer.android.com/studio/index.html
+      On first launch it will assist you in installing the Android SDK components.
+      (or visit https://flutter.dev/to/macos-android-setup for detailed instructions).
+      If the Android SDK has been installed to a custom location, please use
+      `flutter config --android-sdk` to update to that location.
+[!] Xcode - develop for iOS and macOS (Xcode 26.1.1)
+    ✗ Unable to get list of installed Simulator runtimes.
 [✓] Chrome - develop for the web
-[✓] Android Studio (version 2023.x)
-[✓] VS Code (version 1.x.x)
 [✓] Connected device (2 available)
 [✓] Network resources
 
-• No issues found!
+! Doctor found issues in 2 categories.
 ```
+
+**说明：**
+- `[✓]` 表示检查通过
+- `[✗]` 表示有问题需要修复
+- `[!]` 表示部分功能可用，但有警告
+- 如果你只开发 iOS 应用，Android toolchain 的问题可以暂时忽略
 
 ### 常见问题修复
 
-#### 问题 1：Xcode 未安装或未配置
+#### 问题 1：Android SDK 未找到（如果只开发 iOS，可以忽略）
+
+```
+[✗] Android toolchain - develop for Android devices
+    ✗ Unable to locate Android SDK.
+```
+
+**解决方案：**
+
+如果你**只开发 iOS 应用**，可以忽略这个问题。
+
+如果你**需要开发 Android 应用**，请按以下步骤操作：
+
+1. 安装 Android Studio：
+   - 访问 https://developer.android.com/studio
+   - 下载并安装 Android Studio
+   - 首次启动时，Android Studio 会自动安装 Android SDK
+
+2. 配置 Android SDK 路径（如果已安装但 Flutter 找不到）：
+   ```bash
+   # 如果 Android SDK 安装在自定义位置，使用以下命令配置
+   flutter config --android-sdk <你的SDK路径>
+   ```
+
+#### 问题 2：Xcode 无法获取 Simulator runtimes 列表
+
+```
+[!] Xcode - develop for iOS and macOS (Xcode 26.1.1)
+    ✗ Unable to get list of installed Simulator runtimes.
+```
+
+**解决方案：**
+
+1. **打开 Xcode 并安装模拟器运行时：**
+   - 打开 Xcode
+   - 进入 `Preferences` > `Platforms`（或 `Components`）
+   - 下载并安装所需的 iOS 模拟器运行时版本
+
+2. **或者使用命令行安装：**
+   ```bash
+   # 列出可用的模拟器运行时
+   xcrun simctl runtime list
+   
+   # 如果需要，可以通过 Xcode 的 Components 页面下载
+   ```
+
+3. **验证 Xcode 配置：**
+   ```bash
+   # 确保 Xcode 命令行工具指向正确位置
+   sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer
+   
+   # 接受 Xcode 许可协议
+   sudo xcodebuild -license accept
+   ```
+
+4. **重新运行检查：**
+   ```bash
+   flutter doctor
+   ```
+
+#### 问题 3：Xcode 未安装或未配置
 
 ```
 [!] Xcode - develop for iOS and macOS
@@ -164,7 +294,7 @@ Doctor summary (to see all details, run flutter doctor -v):
 - 运行 `sudo xcodebuild -license accept`
 - 运行 `sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer`
 
-#### 问题 2：CocoaPods 未安装
+#### 问题 4：CocoaPods 未安装
 
 ```
 [!] CocoaPods not installed.
@@ -172,10 +302,14 @@ Doctor summary (to see all details, run flutter doctor -v):
 
 **解决方案：**
 ```bash
-sudo gem install cocoapods
+# 推荐使用 Homebrew 安装（最简单）
+brew install cocoapods
+
+# 或者使用 gem 安装
+gem install cocoapods
 ```
 
-#### 问题 3：Android 工具链问题（如果不需要 Android 开发，可以忽略）
+#### 问题 5：Android 许可协议未接受（如果不需要 Android 开发，可以忽略）
 
 ```
 [!] Android toolchain - develop for Android devices
@@ -324,15 +458,63 @@ xcrun simctl list devices
 
 ### 问题 3：CocoaPods 安装失败
 
+**情况 A：权限问题（Permission denied）**
+
+如果使用 `sudo gem install cocoapods` 遇到权限问题，使用 Homebrew 安装 Ruby：
+
 ```bash
-# 如果遇到权限问题，使用 Homebrew 安装 Ruby
+# 1. 安装 Ruby
 brew install ruby
 
-# 然后使用新的 Ruby 安装 CocoaPods
-gem install cocoapods
+# 2. 配置 PATH（重要！）
+echo 'export PATH="/opt/homebrew/opt/ruby/bin:$PATH"' >> ~/.zshrc
+source ~/.zshrc
 
-# 或者使用 Homebrew 直接安装 CocoaPods
+# 3. 验证 Ruby 路径
+which ruby
+# 应该显示：/opt/homebrew/opt/ruby/bin/ruby
+
+# 4. 安装 CocoaPods（不需要 sudo）
+gem install cocoapods
+```
+
+**情况 B：Ruby 版本不匹配**
+
+如果系统 Ruby 和 Homebrew Ruby 冲突：
+
+```bash
+# 检查当前使用的 Ruby
+which ruby
+ruby --version
+
+# 如果显示系统 Ruby（/usr/bin/ruby），需要配置 PATH
+echo 'export PATH="/opt/homebrew/opt/ruby/bin:$PATH"' >> ~/.zshrc
+source ~/.zshrc
+```
+
+**情况 C：最简单的方法（推荐）**
+
+直接使用 Homebrew 安装 CocoaPods，它会自动处理所有依赖：
+
+```bash
+# 直接安装 CocoaPods（推荐方法）
 brew install cocoapods
+
+# 验证安装
+pod --version
+```
+
+**情况 D：gem 安装路径问题**
+
+如果 gem 安装的二进制文件找不到：
+
+```bash
+# 检查 gem 的 bin 目录
+gem environment
+
+# 将 gem bin 目录添加到 PATH
+echo 'export PATH="/opt/homebrew/lib/ruby/gems/3.4.0/bin:$PATH"' >> ~/.zshrc
+source ~/.zshrc
 ```
 
 ### 问题 4：网络问题（在中国大陆）
