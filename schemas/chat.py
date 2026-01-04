@@ -98,3 +98,32 @@ class SearchQuestionsResponse(BaseModel):
     questions: List[Dict] = Field(..., description="问题列表")
 
 
+# ============ 统一聊天接口相关 Schemas ============
+
+class UnifiedChatRequest(BaseModel):
+    """统一对话请求"""
+    session_id: Optional[str] = Field(default=None, description="会话ID，首次调用时创建")
+    message: str = Field(..., description="用户消息内容")
+    resume_content: Optional[str] = Field(default=None, description="简历内容（仅首次需要）")
+    job_requirements: Optional[str] = Field(default=None, description="职位要求（可选）")
+    candidate_name: Optional[str] = Field(default=None, description="候选人姓名（可选）")
+
+
+class SessionListItem(BaseModel):
+    """会话列表项"""
+    session_id: str = Field(..., description="会话ID")
+    candidate_name: Optional[str] = Field(default=None, description="候选人姓名")
+    stage: str = Field(..., description="当前阶段")
+    stage_display: str = Field(..., description="阶段的中文显示名")
+    progress: int = Field(..., description="进度百分比 0-100")
+    last_question: Optional[str] = Field(default=None, description="最后一个问题（截断）")
+    created_at: datetime = Field(..., description="创建时间")
+    updated_at: datetime = Field(..., description="更新时间")
+
+
+class SessionListResponse(BaseModel):
+    """未完成会话列表响应"""
+    sessions: List[SessionListItem] = Field(..., description="会话列表")
+    total: int = Field(..., description="总数")
+
+

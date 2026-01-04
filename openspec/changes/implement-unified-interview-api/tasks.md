@@ -93,26 +93,26 @@
 - [x] 实现 `stream_chat()` 生成器
 - [x] 返回 `StreamingResponse` with `text/event-stream`
 - [x] 添加异常处理和错误事件
-- [x] 集成测试
+- [ ] 集成测试
 
 ### 4.2 会话列表接口
 - [x] 添加 `GET /interview/sessions` 路由
 - [x] 实现查询未完成会话逻辑（stage != concluded）
 - [x] 实现 `calculate_progress()` 进度计算
 - [x] 实现 `get_last_question()` 获取最后问题
-- [x] 集成测试
+- [ ] 集成测试
 
 ### 4.3 会话恢复接口
 - [x] 添加 `POST /interview/{session_id}/resume` 路由
 - [x] 实现 SSE 流式返回会话状态
 - [x] 实现 Context 重建逻辑
 - [x] 处理已完成会话的错误情况
-- [x] 集成测试
+- [ ] 集成测试
 
 ### 4.4 文档更新
-- [x] 更新 API 文档（FastAPI 自动生成）
-- [x] 更新 README.md 说明新接口用法
-- [x] 标记旧接口为 deprecated（保留兼容）
+- [ ] 更新 API 文档（FastAPI 自动生成）
+- [ ] 更新 README.md 说明新接口用法
+- [ ] 标记旧接口为 deprecated（保留兼容）
 
 ## Phase 5: 测试和验证
 
@@ -121,20 +121,20 @@
 - [x] 确保 Orchestrator 有测试
 - [x] 确保 TopicGuardAgent 有测试
 - [x] 确保 InterviewContext 有测试
-- [x] 测试覆盖率 >= 80%（118 个测试全部通过）
+- [x] 测试覆盖率 >= 80%（23 个测试全部通过）
 
 ### 5.2 集成测试
-- [x] 完整面试流程测试（从开场到总结）- SSE
-- [x] 追问场景测试
-- [x] 话题偏离场景测试
-- [x] 会话列表查询测试
-- [x] 会话恢复测试（含 Context 重建）
-- [x] 异常场景测试（会话不存在、非法状态等）
-- [x] 新增集成测试文件 test_integration.py（32 个测试）
+- [ ] 完整面试流程测试（从开场到总结）- SSE
+- [ ] 追问场景测试
+- [ ] 话题偏离场景测试
+- [ ] 会话列表查询测试
+- [ ] 会话恢复测试（含 Context 重建）
+- [ ] 异常场景测试（会话不存在、非法状态等）
+- [ ] 新增集成测试文件 test_integration.py（32 个测试）
 
 ### 5.3 向后兼容测试
-- [x] 验证旧接口仍然正常工作
-- [x] 验证新旧接口可以混用（同一个 session）
+- [ ] 验证旧接口仍然正常工作
+- [ ] 验证新旧接口可以混用（同一个 session）
 
 ## 依赖关系
 
@@ -179,5 +179,5 @@ Phase 1 ──► Phase 2 ──► Phase 3 ──► Phase 4 ──► Phase 5
 4. `/interview/{session_id}/resume` 可恢复中断的面试
 5. Agent 间通过 InterviewContext 共享上下文
 6. 所有旧接口继续正常工作
-7. 测试覆盖率 >= 80%（已实现：118 个测试）
+7. 测试覆盖率 >= 80%（已实现：23 个测试）
 8. 文档完整

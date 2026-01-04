@@ -1,7 +1,12 @@
+from typing import AsyncGenerator
+import tempfile
+import os
+
 from fastapi import APIRouter, UploadFile, File, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from api.interviewer import Interviewer
+from api.sse import SSEEvent, get_stage_display_name
 from schemas.chat import (
     ChatRequest,
     ChatResponse,
@@ -16,12 +21,16 @@ from schemas.chat import (
     ImportQuestionsResponse,
     SearchQuestionsRequest,
     SearchQuestionsResponse,
+    UnifiedChatRequest,
+    SessionListItem,
+    SessionListResponse,
 )
 from services.interview_service import interview_service
+from services.interview_session import InterviewStage
 from services.question_bank import QuestionBank
 from services.resume_parser import ResumeParser
-import tempfile
-import os
+from services.orchestrator import get_orchestrator
+from services.database import get_db_session, InterviewRecord, init_db
 
 
 router = APIRouter(prefix="/interview", tags=["interview"])
@@ -252,3 +261,234 @@ def search_questions(req: SearchQuestionsRequest) -> SearchQuestionsResponse:
         count=len(results),
         questions=[{"content": doc.page_content, "metadata": doc.metadata} for doc in results],
     )
+
+
+# ============ 统一聊天接口 (SSE) ============
+
+@router.post("/chat")
+async def unified_chat_stream(req: UnifiedChatRequest) -> StreamingResponse:
+    """
+    统一面试对话接口 - SSE 流式响应
+
+    这是推荐的面试接口，支持：
+    - 自动管理面试流程
+    - 流式响应（SSE）
+    - 话题守卫
+    - 自动评分和追问
+    """
+    orchestrator = get_orchestrator()
+
+    async def generate_sse() -> AsyncGenerator[str, None]:
+        """生成 SSE 事件流"""
+        try:
+            session_id = None
+
+            async for chunk in orchestrator.chat(
+                session_id=req.session_id,
+                message=req.message,
+                resume_content=req.resume_content,
+                job_requirements=req.job_requirements,
+                candidate_name=req.candidate_name,
+            ):
+                # 根据 chunk 类型生成对应的 SSE 事件
+                if chunk.type == "status" and chunk.data:
+                    session_id = chunk.data.get("session_id")
+                    yield SSEEvent.status(
+                        stage=chunk.data.get("stage", ""),
+                        is_processing=chunk.data.get("is_processing", True),
+                        session_id=session_id,
+                    ).encode()
+
+                elif chunk.type == "text" and chunk.content:
+                    yield SSEEvent.chunk(chunk.content).encode()
+
+                elif chunk.type == "score" and chunk.score is not None:
+                    yield SSEEvent.score(
+                        score=chunk.score,
+                        feedback=chunk.feedback or "",
+                    ).encode()
+
+                elif chunk.type == "result" and chunk.data:
+                    yield SSEEvent.result(
+                        next_question=chunk.data.get("next_question"),
+                        is_followup=chunk.data.get("is_followup", False),
+                        should_transition=chunk.data.get("should_transition", False),
+                        next_stage=chunk.data.get("next_stage"),
+                    ).encode()
+
+                elif chunk.type == "error" and chunk.data:
+                    yield SSEEvent.error(
+                        code=chunk.data.get("code", "UNKNOWN_ERROR"),
+                        message=chunk.data.get("message", "未知错误"),
+                    ).encode()
+
+            # 发送完成事件
+            if session_id:
+                # 获取最新的会话状态
+                session = orchestrator._session_manager.get_session(session_id)
+                yield SSEEvent.done(
+                    session_id=session_id,
+                    stage=session.stage.value if session else "unknown",
+                    is_interview_complete=session.stage == InterviewStage.CONCLUDED if session else False,
+                ).encode()
+
+        except Exception as e:
+            yield SSEEvent.error(
+                code="INTERNAL_ERROR",
+                message=str(e),
+            ).encode()
+
+    return StreamingResponse(
+        generate_sse(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",  # 禁用 nginx 缓冲
+        },
+    )
+
+
+@router.get("/sessions", response_model=SessionListResponse)
+def list_incomplete_sessions(
+    limit: int = 20,
+    offset: int = 0,
+) -> SessionListResponse:
+    """
+    获取未完成的面试会话列表
+
+    返回所有 stage != 'concluded' 的会话
+    """
+    init_db()
+    db = get_db_session()
+
+    try:
+        query = db.query(InterviewRecord).filter(
+            InterviewRecord.stage != InterviewStage.CONCLUDED.value
+        ).order_by(
+            InterviewRecord.updated_at.desc()
+        )
+
+        total = query.count()
+        records = query.offset(offset).limit(limit).all()
+
+        sessions = []
+        for record in records:
+            sessions.append(SessionListItem(
+                session_id=record.id,
+                candidate_name=record.candidate_name,
+                stage=record.stage,
+                stage_display=get_stage_display_name(record.stage),
+                progress=_calculate_progress(record),
+                last_question=_get_last_question(record),
+                created_at=record.created_at,
+                updated_at=record.updated_at,
+            ))
+
+        return SessionListResponse(sessions=sessions, total=total)
+
+    finally:
+        db.close()
+
+
+@router.post("/{session_id}/resume")
+async def resume_interview(session_id: str) -> StreamingResponse:
+    """
+    恢复中断的面试会话
+
+    流程：
+    1. 从数据库加载会话
+    2. 重建上下文
+    3. 返回当前状态和待回答的问题
+    """
+    orchestrator = get_orchestrator()
+
+    async def generate_sse() -> AsyncGenerator[str, None]:
+        """生成 SSE 事件流"""
+        try:
+            async for chunk in orchestrator.resume_session(session_id):
+                if chunk.type == "status" and chunk.data:
+                    yield SSEEvent.status(
+                        stage=chunk.data.get("stage", ""),
+                        is_processing=chunk.data.get("is_processing", False),
+                        session_id=chunk.data.get("session_id"),
+                        stage_display=get_stage_display_name(chunk.data.get("stage", "")),
+                    ).encode()
+
+                elif chunk.type == "result" and chunk.data:
+                    result_type = chunk.data.get("type")
+
+                    if result_type == "history_summary":
+                        yield SSEEvent.history_summary(
+                            project_questions_done=chunk.data.get("project_questions_done", 0),
+                            project_questions_total=chunk.data.get("project_questions_total", 5),
+                            technical_questions_done=chunk.data.get("technical_questions_done", 0),
+                            average_score=chunk.data.get("average_score"),
+                        ).encode()
+
+                    elif result_type == "current_question":
+                        yield SSEEvent.current_question(
+                            question=chunk.data.get("question", ""),
+                            stage=chunk.data.get("stage", ""),
+                        ).encode()
+
+                    elif result_type == "resumed":
+                        yield SSEEvent.resumed(
+                            session_id=chunk.data.get("session_id", session_id),
+                            message=chunk.data.get("message", "会话已恢复"),
+                        ).encode()
+
+                elif chunk.type == "error" and chunk.data:
+                    yield SSEEvent.error(
+                        code=chunk.data.get("code", "UNKNOWN_ERROR"),
+                        message=chunk.data.get("message", "未知错误"),
+                    ).encode()
+
+        except Exception as e:
+            yield SSEEvent.error(
+                code="INTERNAL_ERROR",
+                message=str(e),
+            ).encode()
+
+    return StreamingResponse(
+        generate_sse(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+def _calculate_progress(record: InterviewRecord) -> int:
+    """计算面试进度百分比"""
+    stage_progress = {
+        "resume_submitted": 5,
+        "opening": 10,
+        "self_introduction": 20,
+        "project_qna": 50,
+        "technical_qna": 80,
+        "concluded": 100,
+    }
+    base = stage_progress.get(record.stage, 0)
+
+    # 在 project_qna 阶段，根据已问问题数细化进度
+    if record.stage == "project_qna":
+        target = record.target_project_questions or 5
+        done = record.project_questions_count or 0
+        base += int((done / target) * 30)  # 20-50 之间
+
+    return min(base, 100)
+
+
+def _get_last_question(record: InterviewRecord) -> str:
+    """获取最后一个问题（截断显示）"""
+    history = record.history or []
+    for msg in reversed(history):
+        if msg.get("role") == "ai":
+            content = msg.get("content", "")
+            if len(content) > 50:
+                return content[:50] + "..."
+            return content
+    return ""
