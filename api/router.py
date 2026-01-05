@@ -1,9 +1,14 @@
 from typing import AsyncGenerator
 import tempfile
 import os
+import logging
 
 from fastapi import APIRouter, UploadFile, File, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
+
+# 配置日志
+logger = logging.getLogger("router")
+logger.setLevel(logging.DEBUG)
 
 from api.interviewer import Interviewer
 from api.sse import SSEEvent, get_stage_display_name
@@ -276,12 +281,20 @@ async def unified_chat_stream(req: UnifiedChatRequest) -> StreamingResponse:
     - 话题守卫
     - 自动评分和追问
     """
+    logger.info("=" * 60)
+    logger.info("[Router /chat] 收到请求")
+    logger.info(f"  session_id: {req.session_id}")
+    logger.info(f"  message: {req.message[:100]}..." if len(req.message) > 100 else f"  message: {req.message}")
+    logger.info(f"  has_resume: {bool(req.resume_content)}")
+    logger.info(f"  candidate_name: {req.candidate_name}")
+
     orchestrator = get_orchestrator()
 
     async def generate_sse() -> AsyncGenerator[str, None]:
         """生成 SSE 事件流"""
         try:
             session_id = None
+            sse_event_count = 0
 
             async for chunk in orchestrator.chat(
                 session_id=req.session_id,
@@ -290,49 +303,67 @@ async def unified_chat_stream(req: UnifiedChatRequest) -> StreamingResponse:
                 job_requirements=req.job_requirements,
                 candidate_name=req.candidate_name,
             ):
+                sse_event_count += 1
+
                 # 根据 chunk 类型生成对应的 SSE 事件
                 if chunk.type == "status" and chunk.data:
                     session_id = chunk.data.get("session_id")
-                    yield SSEEvent.status(
+                    sse_event = SSEEvent.status(
                         stage=chunk.data.get("stage", ""),
                         is_processing=chunk.data.get("is_processing", True),
                         session_id=session_id,
-                    ).encode()
+                    )
+                    logger.info(f"[Router /chat] SSE #{sse_event_count}: event=status, stage={chunk.data.get('stage')}")
+                    yield sse_event.encode()
 
                 elif chunk.type == "text" and chunk.content:
-                    yield SSEEvent.chunk(chunk.content).encode()
+                    sse_event = SSEEvent.chunk(chunk.content)
+                    logger.debug(f"[Router /chat] SSE #{sse_event_count}: event=chunk, len={len(chunk.content)}")
+                    yield sse_event.encode()
 
                 elif chunk.type == "score" and chunk.score is not None:
-                    yield SSEEvent.score(
+                    sse_event = SSEEvent.score(
                         score=chunk.score,
                         feedback=chunk.feedback or "",
-                    ).encode()
+                    )
+                    logger.info(f"[Router /chat] SSE #{sse_event_count}: event=score, score={chunk.score}")
+                    yield sse_event.encode()
 
                 elif chunk.type == "result" and chunk.data:
-                    yield SSEEvent.result(
+                    sse_event = SSEEvent.result(
                         next_question=chunk.data.get("next_question"),
                         is_followup=chunk.data.get("is_followup", False),
                         should_transition=chunk.data.get("should_transition", False),
                         next_stage=chunk.data.get("next_stage"),
-                    ).encode()
+                    )
+                    logger.info(f"[Router /chat] SSE #{sse_event_count}: event=result, data={chunk.data}")
+                    yield sse_event.encode()
 
                 elif chunk.type == "error" and chunk.data:
-                    yield SSEEvent.error(
+                    sse_event = SSEEvent.error(
                         code=chunk.data.get("code", "UNKNOWN_ERROR"),
                         message=chunk.data.get("message", "未知错误"),
-                    ).encode()
+                    )
+                    logger.error(f"[Router /chat] SSE #{sse_event_count}: event=error, code={chunk.data.get('code')}")
+                    yield sse_event.encode()
 
             # 发送完成事件
             if session_id:
                 # 获取最新的会话状态
                 session = orchestrator._session_manager.get_session(session_id)
-                yield SSEEvent.done(
+                sse_event = SSEEvent.done(
                     session_id=session_id,
                     stage=session.stage.value if session else "unknown",
                     is_interview_complete=session.stage == InterviewStage.CONCLUDED if session else False,
-                ).encode()
+                )
+                logger.info(f"[Router /chat] SSE #{sse_event_count + 1}: event=done, session_id={session_id}")
+                yield sse_event.encode()
+
+            logger.info(f"[Router /chat] 请求完成, 共发送 {sse_event_count + 1} 个 SSE 事件")
+            logger.info("=" * 60)
 
         except Exception as e:
+            logger.exception(f"[Router /chat] 发生异常: {e}")
             yield SSEEvent.error(
                 code="INTERNAL_ERROR",
                 message=str(e),

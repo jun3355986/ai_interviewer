@@ -1,7 +1,37 @@
+import logging
+import sys
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.router import router as interview_router
+
+
+# 配置日志格式
+def setup_logging(level: str = "INFO"):
+    """配置日志格式"""
+    log_format = "%(asctime)s | %(levelname)-8s | %(name)-12s | %(message)s"
+    date_format = "%H:%M:%S"
+
+    # 配置根日志
+    logging.basicConfig(
+        level=getattr(logging, level.upper()),
+        format=log_format,
+        datefmt=date_format,
+        handlers=[
+            logging.StreamHandler(sys.stdout),
+        ],
+    )
+
+    # 设置特定模块的日志级别
+    logging.getLogger("orchestrator").setLevel(logging.DEBUG)
+    logging.getLogger("router").setLevel(logging.DEBUG)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
+
+
+# 在模块加载时配置日志
+setup_logging("DEBUG")
 
 
 app = FastAPI(

@@ -10,7 +10,12 @@ InterviewOrchestrator: 面试协调器
 5. 提供 SSE 流式响应
 """
 import uuid
+import logging
 from typing import Optional, Dict, Any, AsyncGenerator
+
+# 配置日志
+logger = logging.getLogger("orchestrator")
+logger.setLevel(logging.DEBUG)
 
 from services.agents import (
     StreamChunk,
@@ -161,6 +166,13 @@ class InterviewOrchestrator:
         Yields:
             StreamChunk: 流式输出块
         """
+        logger.info("=" * 60)
+        logger.info("[Orchestrator.chat] 开始处理请求")
+        logger.info(f"  session_id: {session_id}")
+        logger.info(f"  message: {message[:100]}..." if len(message) > 100 else f"  message: {message}")
+        logger.info(f"  has_resume: {bool(resume_content)}")
+        logger.info(f"  candidate_name: {candidate_name}")
+
         # 1. 获取或创建会话
         session = self.get_or_create_session(
             session_id=session_id,
@@ -168,6 +180,7 @@ class InterviewOrchestrator:
             job_requirements=job_requirements,
             candidate_name=candidate_name,
         )
+        logger.info(f"[Orchestrator.chat] 会话状态: session_id={session.session_id}, stage={session.stage.value}")
 
         # 2. 发送状态
         yield StreamChunk.status({
@@ -181,9 +194,12 @@ class InterviewOrchestrator:
 
         # 4. 话题守卫检查（跳过开场阶段）
         if session.stage not in [InterviewStage.RESUM_SUBMITTED, InterviewStage.OPENING]:
+            logger.info(f"[Orchestrator.chat] 执行话题守卫检查...")
             guard_result = await self._topic_guard.check(session, message)
+            logger.info(f"[Orchestrator.chat] 话题守卫结果: is_on_topic={guard_result.is_on_topic}")
 
             if not guard_result.is_on_topic:
+                logger.warning(f"[Orchestrator.chat] 用户消息离题，返回引导消息")
                 # 离题，返回引导消息
                 if guard_result.redirect_message:
                     yield StreamChunk.text(guard_result.redirect_message)
@@ -199,20 +215,40 @@ class InterviewOrchestrator:
         # 6. 路由到对应 Agent
         agent = self.get_agent(session.stage)
         if not agent:
+            logger.error(f"[Orchestrator.chat] 无法找到对应 Agent: stage={session.stage.value}")
             yield StreamChunk.error(
                 f"无法处理当前阶段: {session.stage.value}",
                 "INVALID_STAGE",
             )
             return
 
+        logger.info(f"[Orchestrator.chat] 路由到 Agent: {agent.name}")
+
         # 7. 获取 Agent 定制化的上下文
         agent_context = context.get_context_for_agent(agent.name)
+        logger.debug(f"[Orchestrator.chat] Agent上下文keys: {list(agent_context.keys()) if agent_context else 'None'}")
 
         # 8. 调用 Agent 处理
+        logger.info(f"[Orchestrator.chat] 开始调用 {agent.name}.process_stream()")
         full_response = ""
         result_data: Optional[Dict[str, Any]] = None
+        chunk_count = 0
 
         async for chunk in agent.process_stream(session, message, agent_context):
+            chunk_count += 1
+
+            # 记录每个 chunk 的类型和内容摘要
+            if chunk.type == "text":
+                logger.debug(f"[Orchestrator.chat] Chunk #{chunk_count}: type=text, len={len(chunk.content or '')}")
+            elif chunk.type == "score":
+                logger.info(f"[Orchestrator.chat] Chunk #{chunk_count}: type=score, score={chunk.score}")
+            elif chunk.type == "result":
+                logger.info(f"[Orchestrator.chat] Chunk #{chunk_count}: type=result, data={chunk.data}")
+            elif chunk.type == "status":
+                logger.info(f"[Orchestrator.chat] Chunk #{chunk_count}: type=status, data={chunk.data}")
+            elif chunk.type == "error":
+                logger.error(f"[Orchestrator.chat] Chunk #{chunk_count}: type=error, data={chunk.data}")
+
             yield chunk
 
             # 收集响应文本
@@ -232,9 +268,12 @@ class InterviewOrchestrator:
                     feedback=chunk.feedback or "",
                 )
 
+        logger.info(f"[Orchestrator.chat] Agent处理完成: 共{chunk_count}个chunks, 响应长度={len(full_response)}")
+
         # 9. 记录 AI 响应
         if full_response:
             session.add_message("ai", full_response)
+            logger.debug(f"[Orchestrator.chat] AI响应: {full_response[:200]}..." if len(full_response) > 200 else f"[Orchestrator.chat] AI响应: {full_response}")
 
         # 10. 处理状态转换
         if result_data and result_data.get("should_transition"):
@@ -242,17 +281,22 @@ class InterviewOrchestrator:
             if next_stage_str:
                 try:
                     next_stage = InterviewStage(next_stage_str)
+                    old_stage = session.stage
                     session.stage = next_stage
+                    logger.info(f"[Orchestrator.chat] 状态转换: {old_stage.value} -> {next_stage.value}")
 
                     # 更新问题池（如果有）
                     if "project_questions_pool" in result_data:
                         session.project_questions_pool = result_data["project_questions_pool"]
+                        logger.info(f"[Orchestrator.chat] 更新问题池: {len(session.project_questions_pool)}个问题")
 
                 except ValueError:
-                    pass
+                    logger.error(f"[Orchestrator.chat] 无效的阶段值: {next_stage_str}")
 
         # 11. 保存会话
         self._save_session(session)
+        logger.info(f"[Orchestrator.chat] 会话已保存, 当前阶段: {session.stage.value}")
+        logger.info("=" * 60)
 
     def _save_session(self, session: InterviewSession) -> None:
         """
