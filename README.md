@@ -5,6 +5,8 @@
 ## 功能特性
 
 - ✅ **完整面试流程**：简历提交 → 开场白 → 自我介绍 → 项目提问 → 技术面试 → 总结评分
+- ✅ **统一对话接口**：SSE 流式响应，自动管理面试流程，支持话题守卫
+- ✅ **会话恢复**：支持面试中途暂停和恢复，自动重建上下文
 - ✅ **简历解析**：支持 PDF 和纯文本格式
 - ✅ **智能提问**：基于简历内容自动生成相关问题
 - ✅ **问题库管理**：支持导入、检索面试题（RAG）
@@ -75,6 +77,78 @@ curl -X POST "http://localhost:8000/interview/questions/import" \
 或者在 API 文档页面直接上传文件。
 
 ### 3. 开始面试
+
+**推荐方式：使用统一对话接口（SSE 流式响应）**
+
+统一接口 `POST /interview/chat` 是推荐的面试方式，支持：
+- 自动管理面试流程（无需手动切换阶段）
+- SSE 流式响应（实时显示 AI 回复）
+- 话题守卫（自动引导偏离话题的用户）
+- 自动评分和追问
+
+#### 方式一：使用统一对话接口（推荐）
+
+```bash
+# 1. 首次调用：上传简历并开始面试
+curl -X POST "http://localhost:8000/interview/chat" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "message": "准备好了",
+    "resume_content": "简历内容...",
+    "job_requirements": "Java高级开发工程师，要求3年以上经验...",
+    "candidate_name": "张三"
+  }' \
+  --no-buffer
+
+# 响应为 SSE 流，示例：
+# event: status
+# data: {"stage": "opening", "is_processing": true, "session_id": "xxx"}
+#
+# event: chunk
+# data: {"content": "您好，欢迎参加本次面试..."}
+#
+# event: done
+# data: {"session_id": "xxx", "stage": "opening", "is_interview_complete": false}
+
+# 2. 后续调用：使用返回的 session_id 继续对话
+curl -X POST "http://localhost:8000/interview/chat" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "session_id": "xxx-xxx-xxx",
+    "message": "我叫张三，有5年Java开发经验..."
+  }' \
+  --no-buffer
+
+# 系统会自动：
+# - 识别当前阶段并路由到对应 Agent
+# - 流式返回 AI 回复
+# - 自动评分（通过 score 事件）
+# - 自动追问（通过 result 事件）
+# - 自动转换阶段（当满足条件时）
+```
+
+**SSE 事件类型说明：**
+- `status`: 会话状态（阶段、是否处理中）
+- `chunk`: LLM 流式输出片段
+- `score`: 评分结果（分数、反馈）
+- `result`: 完整处理结果（下一个问题、是否追问、是否转换阶段）
+- `error`: 错误信息
+- `done`: 流结束标记
+
+**查询未完成的面试：**
+```bash
+# 获取未完成的面试列表
+curl -X GET "http://localhost:8000/interview/sessions?limit=20&offset=0"
+
+# 恢复中断的面试
+curl -X POST "http://localhost:8000/interview/{session_id}/resume" \
+  --no-buffer
+```
+
+#### 方式二：使用分步接口（已弃用，保留兼容）
+
+<details>
+<summary>点击展开查看旧接口使用方式（已弃用）</summary>
 
 #### 步骤 1: 上传简历并开始面试
 
@@ -173,7 +247,36 @@ curl -X POST "http://localhost:8000/interview/{session_id}/conclude"
 
 返回最终评分和反馈。
 
+</details>
+
 ## API 接口说明
+
+### 统一对话接口（推荐）
+
+- `POST /interview/chat` - 统一面试对话接口（SSE 流式响应）
+  - 自动管理面试流程
+  - 支持话题守卫
+  - 实时评分和追问
+  - 自动阶段转换
+
+### 会话管理接口
+
+- `GET /interview/sessions` - 获取未完成的面试会话列表
+- `POST /interview/{session_id}/resume` - 恢复中断的面试会话（SSE 流式响应）
+- `GET /interview/{session_id}/info` - 获取会话信息
+
+### 面试流程接口（已弃用）
+
+> ⚠️ **注意**：以下接口已标记为 deprecated，推荐使用 `POST /interview/chat` 统一接口。这些接口仍然可用以保持向后兼容，但未来可能会移除。
+
+- `POST /interview/start` - 开始面试（已弃用）
+- `POST /interview/upload-resume` - 上传简历文件
+- `POST /interview/{session_id}/opening-response` - 进入自我介绍环节（已弃用）
+- `POST /interview/{session_id}/self-introduction` - 提交自我介绍（已弃用）
+- `POST /interview/{session_id}/project-answer` - 回答项目问题（已弃用）
+- `POST /interview/{session_id}/start-technical` - 开始技术面试（已弃用）
+- `POST /interview/{session_id}/technical-answer` - 回答技术问题（已弃用）
+- `POST /interview/{session_id}/conclude` - 面试总结（已弃用）
 
 ### 面试流程接口
 
@@ -202,12 +305,23 @@ curl -X POST "http://localhost:8000/interview/{session_id}/conclude"
 ```
 ai_interviewer/
 ├── api/
-│   ├── interviewer.py      # 面试官核心逻辑
-│   └── router.py            # API 路由
+│   ├── interviewer.py      # 面试官核心逻辑（旧实现）
+│   ├── router.py            # API 路由
+│   └── sse.py               # SSE 工具类
 ├── core/
 │   └── config.py            # 配置管理
 ├── services/
-│   ├── interview_service.py # 面试流程服务
+│   ├── agents/              # Agent 实现
+│   │   ├── base_agent.py    # Agent 基类
+│   │   ├── topic_guard_agent.py  # 话题守卫 Agent
+│   │   ├── opening_agent.py      # 开场 Agent
+│   │   ├── self_intro_agent.py    # 自我介绍 Agent
+│   │   ├── project_qa_agent.py   # 项目提问 Agent
+│   │   ├── technical_qa_agent.py # 技术面试 Agent
+│   │   └── conclusion_agent.py   # 总结 Agent
+│   ├── orchestrator.py     # 面试协调器（统一入口）
+│   ├── interview_context.py # 共享上下文
+│   ├── interview_service.py # 面试流程服务（旧实现）
 │   ├── interview_session.py # 会话管理
 │   ├── question_bank.py     # 问题库管理（RAG）
 │   ├── resume_parser.py     # 简历解析
@@ -235,7 +349,9 @@ ai_interviewer/
 
 2. **问题库初始化**：首次使用前，需要导入面试题文件到问题库。
 
-3. **面试流程**：严格按照流程顺序调用 API，每个阶段都有状态校验。
+3. **面试流程**：
+   - **推荐使用统一接口**：`POST /interview/chat` 自动管理流程，无需手动切换阶段
+   - **旧接口（已弃用）**：如需使用分步接口，需严格按照流程顺序调用，每个阶段都有状态校验
 
 4. **评分标准**：系统会根据回答的完整性、准确性、逻辑性等因素客观评分。
 

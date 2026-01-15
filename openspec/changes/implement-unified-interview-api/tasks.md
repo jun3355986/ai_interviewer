@@ -110,9 +110,9 @@
 - [ ] 集成测试
 
 ### 4.4 文档更新
-- [ ] 更新 API 文档（FastAPI 自动生成）
-- [ ] 更新 README.md 说明新接口用法
-- [ ] 标记旧接口为 deprecated（保留兼容）
+- [x] 更新 API 文档（FastAPI 自动生成）
+- [x] 更新 README.md 说明新接口用法
+- [x] 标记旧接口为 deprecated（保留兼容）
 
 ## Phase 5: 测试和验证
 

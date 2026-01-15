@@ -55,10 +55,15 @@ def ask(req: ChatRequest) -> ChatResponse:
 
 
 # ============ 面试流程接口 ============
+# 注意：以下接口已标记为 deprecated，推荐使用新的统一接口 POST /interview/chat
 
-@router.post("/start", response_model=StartInterviewResponse)
+@router.post("/start", response_model=StartInterviewResponse, deprecated=True)
 def start_interview(req: StartInterviewRequest) -> StartInterviewResponse:
-    """开始新的面试"""
+    """
+    开始新的面试
+    
+    **已弃用**: 推荐使用 `POST /interview/chat` 统一接口
+    """
     session = interview_service.start_interview(
         resume_content=req.resume_content,
         job_requirements=req.job_requirements,
@@ -99,9 +104,13 @@ async def upload_resume(file: UploadFile = File(...)) -> dict:
         raise HTTPException(status_code=400, detail=f"解析简历失败: {str(e)}")
 
 
-@router.post("/{session_id}/opening-response", response_model=AnswerResponse)
+@router.post("/{session_id}/opening-response", response_model=AnswerResponse, deprecated=True)
 def handle_opening_response(session_id: str) -> AnswerResponse:
-    """处理开场后的响应，进入自我介绍环节"""
+    """
+    处理开场后的响应，进入自我介绍环节
+    
+    **已弃用**: 推荐使用 `POST /interview/chat` 统一接口
+    """
     try:
         result = interview_service.handle_opening_response(session_id)
         return AnswerResponse(
@@ -112,9 +121,13 @@ def handle_opening_response(session_id: str) -> AnswerResponse:
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@router.post("/{session_id}/self-introduction", response_model=AnswerResponse)
+@router.post("/{session_id}/self-introduction", response_model=AnswerResponse, deprecated=True)
 def handle_self_introduction(session_id: str, req: AnswerRequest) -> AnswerResponse:
-    """处理自我介绍，进入项目提问环节"""
+    """
+    处理自我介绍，进入项目提问环节
+    
+    **已弃用**: 推荐使用 `POST /interview/chat` 统一接口
+    """
     try:
         result = interview_service.handle_self_introduction(
             session_id,
@@ -129,9 +142,13 @@ def handle_self_introduction(session_id: str, req: AnswerRequest) -> AnswerRespo
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@router.post("/{session_id}/project-answer", response_model=AnswerResponse)
+@router.post("/{session_id}/project-answer", response_model=AnswerResponse, deprecated=True)
 def handle_project_answer(session_id: str, req: AnswerRequest) -> AnswerResponse:
-    """处理项目问题回答"""
+    """
+    处理项目问题回答
+    
+    **已弃用**: 推荐使用 `POST /interview/chat` 统一接口
+    """
     try:
         result = interview_service.handle_project_answer(
             session_id,
@@ -142,12 +159,16 @@ def handle_project_answer(session_id: str, req: AnswerRequest) -> AnswerResponse
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@router.post("/{session_id}/start-technical", response_model=AnswerResponse)
+@router.post("/{session_id}/start-technical", response_model=AnswerResponse, deprecated=True)
 def start_technical_interview(
     session_id: str,
     req: StartTechnicalInterviewRequest,
 ) -> AnswerResponse:
-    """开始技术面试环节"""
+    """
+    开始技术面试环节
+    
+    **已弃用**: 推荐使用 `POST /interview/chat` 统一接口
+    """
     try:
         result = interview_service.start_technical_interview(
             session_id,
@@ -163,9 +184,13 @@ def start_technical_interview(
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@router.post("/{session_id}/technical-answer", response_model=AnswerResponse)
+@router.post("/{session_id}/technical-answer", response_model=AnswerResponse, deprecated=True)
 def handle_technical_answer(session_id: str, req: AnswerRequest) -> AnswerResponse:
-    """处理技术问题回答"""
+    """
+    处理技术问题回答
+    
+    **已弃用**: 推荐使用 `POST /interview/chat` 统一接口
+    """
     try:
         result = interview_service.handle_technical_answer(
             session_id,
@@ -176,9 +201,13 @@ def handle_technical_answer(session_id: str, req: AnswerRequest) -> AnswerRespon
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@router.post("/{session_id}/conclude", response_model=ConcludeInterviewResponse)
+@router.post("/{session_id}/conclude", response_model=ConcludeInterviewResponse, deprecated=True)
 def conclude_interview(session_id: str) -> ConcludeInterviewResponse:
-    """总结面试"""
+    """
+    总结面试
+    
+    **已弃用**: 推荐使用 `POST /interview/chat` 统一接口
+    """
     try:
         result = interview_service.conclude_interview(session_id)
         return ConcludeInterviewResponse(**result)
